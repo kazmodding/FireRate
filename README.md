@@ -46,20 +46,19 @@ game, until you move its slider.
 ## Requirements
 
 - GTA VI, Xbox Series build **1.0.2.1**, story mode
-- **LarpCity with ViceHook** (tested on LarpCity 1.4.0-rc.3 with ViceHook 0.29.2; it also loads on 1.4.0 with 0.33.0). Other layers
-  are untested.
+- **LarpCity with ViceHook** (tested on LarpCity 1.4.0 with ViceHook 0.33.0). Other layers are untested.
 - **[BGS - Better Gun Sounds](https://github.com/Kepyyy/BGS-Better-Gun-Sounds) 1.1.0.** FireRate leaves BGS versions it doesn't
   recognise as they are.
-- **[Kerosene](https://kerosene.gg) 0.10.0 or newer** for the menu page (tested on 0.14.5; it also loads on 0.15.0). Without Kerosene
-  FireRate still works, and you set the rates in `FireRate.ini`.
+- **[Kerosene](https://kerosene.gg) 0.10.0 or newer** for the menu page (tested on 0.14.5 and 0.15.0). Without Kerosene FireRate
+  still works, and you set the rates in `FireRate.ini`.
 
 ## Install
 
 1. Close the game.
 2. Install BGS - Better Gun Sounds: copy what is in the `plugins` folder of its download into your `mods` folder, the one with
    `ViceHook.dll` in it.
-3. Download the latest release of FireRate, or [build it yourself](#build-from-source), and copy `FireRate.asi` and `FireRate.ini` into
-   the same `mods` folder. Don't put them in a subfolder.
+3. Download the latest release of FireRate and copy what is in its `mods` folder, `FireRate.asi` and `FireRate.ini`, into the same `mods`
+   folder. Don't put them in a subfolder. You can also [build it yourself](#build-from-source).
 4. **Turn your headphones down.** BGS can be loud until you've set its volume.
 5. Start the game, load your save and wait about 10 seconds.
 6. Open Kerosene's menu with **F4** and go to **Addons > Fire Rate**. **Status** should say `ready (13 of 13 tables)`, and **Better Gun
@@ -122,7 +121,8 @@ The default is the game's own rate, to the nearest 25. The real guns are guesses
 | Klose K17 MCD | Glock with an auto switch | 850 |
 | Girardi ES18 | | 1200 |
 
-The two pistols haven't been tried in the game yet.
+In play, the Heathen and the ES18 fired in bursts of three, so their **Measured** rate includes the pauses and reads below **Target**. The
+K17 MCD stayed near 700 rpm at about 22 fps, even with its slider at 1200.
 
 ## Good to know
 
