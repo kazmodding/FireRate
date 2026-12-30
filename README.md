@@ -1,5 +1,7 @@
 <div align="center">
 
+![FIRE RATE: a character in a red cap fires a rifle beside an off-road car](docs/title.jpg)
+
 # FireRate
 
 **Set how fast each automatic weapon fires in GTA VI story mode.**
