@@ -1,4 +1,5 @@
 // FireRate.asi - per-weapon fire rates for GTA VI under LarpCity + ViceHook.
+// Copyright (C) 2026 kaz. SPDX-License-Identifier: GPL-3.0-or-later
 //
 // How it works: the game keeps the seconds between shots of each weapon class in its data. When the
 // player holds a weapon listed in FireRate.ini, that number is set to 60 / rpm in memory (rates.inc),
@@ -28,7 +29,7 @@
 
 #include "../include/kerosene_addon.h"
 
-#define FIRERATE_VERSION "0.6.1"
+#define FIRERATE_VERSION "0.6.2"
 
 // ---------------------------------------------------------------------------
 // ViceHook API (resolved at run time)
@@ -231,10 +232,10 @@ static const size_t kMaxWeapons = 512;  // g_weapons never grows past this, so p
 
 struct Config {
     bool enabled = true;
-    int overlay = 1;           // 0 off, 1 while holding a gun, 2 always
+    int overlay = 0;           // 0 off, 1 while holding a gun, 2 always
     bool logShots = false;
     bool bgsEveryRound = true; // BGS - Better Gun Sounds plays a bang for every round (bgs.inc)
-    int frameCompPct = 50;     // percent of a frame taken off the time between shots
+    int frameCompPct = 0;      // percent of a frame taken off the time between shots
     float overlayX = 0.74f, overlayY = 0.86f;
     bool generalDirty = false;
 } cfg;
@@ -355,11 +356,11 @@ static void loadConfig() {
     }
 
     cfg.enabled = iniInt(L"general", L"enabled", 1) != 0;
-    cfg.overlay = iniInt(L"general", L"overlay", 1);
-    if (cfg.overlay < 0 || cfg.overlay > 2) cfg.overlay = 1;
+    cfg.overlay = iniInt(L"general", L"overlay", 0);
+    if (cfg.overlay < 0 || cfg.overlay > 2) cfg.overlay = 0;
     cfg.logShots = iniInt(L"general", L"log_shots", 0) != 0;
     cfg.bgsEveryRound = iniInt(L"general", L"bgs_every_round", 1) != 0;
-    cfg.frameCompPct = iniInt(L"general", L"frame_compensation", 50);
+    cfg.frameCompPct = iniInt(L"general", L"frame_compensation", 0);
     if (cfg.frameCompPct < 0) cfg.frameCompPct = 0;
     if (cfg.frameCompPct > 100) cfg.frameCompPct = 100;
     cfg.overlayX = iniFloat(L"general", L"overlay_x", cfg.overlayX);
@@ -615,7 +616,9 @@ static void applyRate(uint32_t weapon, bool drawn, const Target& t) {
     const float vanilla = mem::kSlots[t.slot].vanilla;
     float want = vanilla;
     if (t.rpm > 0) {
-        want = 60.0f / static_cast<float>(t.rpm) - compMs / 1000.0f;
+        // The slider moves in steps of 25: the step nearest the game's own rate is that rate exactly.
+        const float off = static_cast<float>(t.rpm) - 60.0f / vanilla;
+        want = (off > -12.5f && off < 12.5f ? vanilla : 60.0f / static_cast<float>(t.rpm)) - compMs / 1000.0f;
         if (want < 0.02f) want = 0.02f;
     }
     const bool changed = t.slot != lastSlot || want != lastWant || drawn;

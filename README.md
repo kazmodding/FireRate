@@ -6,9 +6,10 @@
 
 A ViceHook plugin with its own page in [Kerosene](https://kerosene.gg)'s menu · offline only
 
-![Version](https://img.shields.io/badge/version-0.6.1-blue)
+![Version](https://img.shields.io/badge/version-0.6.2-blue)
 ![Game](https://img.shields.io/badge/game-1.0.2.1-lightgrey)
 ![Kerosene](https://img.shields.io/badge/Kerosene-0.10.0%2B-orange)
+![License](https://img.shields.io/badge/license-GPL--3.0-green)
 
 </div>
 
@@ -20,7 +21,12 @@ The game decides how fast every weapon fires. FireRate gives 18 automatic weapon
 real gun, slow it down, or speed it up.
 
 It changes the game's own time between shots, so the weapon really fires at the new pace. The change is made in memory only: no
-game file or save is touched, and switching it off puts the game's rates back.
+game file or save is touched, and switching it off puts the game's rates back. Out of the box every weapon fires as it does in the
+game, until you move its slider.
+
+> **You need [BGS - Better Gun Sounds](https://github.com/Kepyyy/BGS-Better-Gun-Sounds) too.** The game's own full-auto sound keeps its
+> original pace whatever rate you set, so the shots you hear wouldn't match the shots you fire. BGS plays its own sound for each shot
+> instead, and FireRate keeps the two together.
 
 ## Features
 
@@ -28,10 +34,13 @@ game file or save is touched, and switching it off puts the game's rates back.
   that weapon at the game's own rate.
 - **Changes while you play:** move a slider and fire. Your rates are saved, and set again after you load a save.
 - **On and off as you like:** one switch for everything, and one for each group of weapons.
-- **Measured rate:** the menu and an optional on-screen box show the rate you set and the rate of your last burst.
-- **Frame Compensation:** the game only fires on whole frames, which slows guns down. This makes up for part of it.
-- **Works with [BGS - Better Gun Sounds](https://github.com/Kepyyy/BGS-Better-Gun-Sounds):** at high rates and low frame rates BGS
-  plays one bang for several rounds. FireRate makes it play one for every round, and adds a volume slider for it.
+- **A bang for every round:** at high rates and low frame rates, BGS by itself plays one bang for several rounds. FireRate makes it play
+  one for each.
+- **Better Gun Sounds Volume:** a slider for how loud BGS is.
+- **Measured rate:** the menu shows the rate you set and the rate of your last burst. An on-screen box can show them too. It's off by
+  default.
+- **Frame Compensation:** the game only fires on whole frames, which slows guns down. This can make up for part of it. It's at 0% by
+  default, as in the game.
 - **No hotkeys**, so it can't clash with other mods' keys.
 
 ## Requirements
@@ -39,18 +48,23 @@ game file or save is touched, and switching it off puts the game's rates back.
 - GTA VI, Xbox Series build **1.0.2.1**, story mode
 - **LarpCity with ViceHook** (tested on LarpCity 1.4.0-rc.3 with ViceHook 0.29.2; it also loads on 1.4.0 with 0.33.0). Other layers
   are untested.
+- **[BGS - Better Gun Sounds](https://github.com/Kepyyy/BGS-Better-Gun-Sounds) 1.1.0.** FireRate leaves BGS versions it doesn't
+  recognise as they are.
 - **[Kerosene](https://kerosene.gg) 0.10.0 or newer** for the menu page (tested on 0.14.5; it also loads on 0.15.0). Without Kerosene
   FireRate still works, and you set the rates in `FireRate.ini`.
-- Optional: BGS - Better Gun Sounds **1.1.0**. FireRate leaves versions it doesn't recognise as they are.
 
 ## Install
 
 1. Close the game.
-2. Download the latest release, or [build it yourself](#build-from-source).
-3. Copy `FireRate.asi` and `FireRate.ini` into your `mods` folder, the one with `ViceHook.dll` in it. Don't put them in a subfolder.
-4. Start the game, load your save and wait about 10 seconds.
-5. Open Kerosene's menu with **F4** and go to **Addons > Fire Rate**. **Status** should say `ready (13 of 13 tables)`.
-6. Take out a listed weapon, set its rate and fire a long burst. **Measured** shows the result.
+2. Install BGS - Better Gun Sounds: copy what is in the `plugins` folder of its download into your `mods` folder, the one with
+   `ViceHook.dll` in it.
+3. Download the latest release of FireRate, or [build it yourself](#build-from-source), and copy `FireRate.asi` and `FireRate.ini` into
+   the same `mods` folder. Don't put them in a subfolder.
+4. **Turn your headphones down.** BGS can be loud until you've set its volume.
+5. Start the game, load your save and wait about 10 seconds.
+6. Open Kerosene's menu with **F4** and go to **Addons > Fire Rate**. **Status** should say `ready (13 of 13 tables)`, and **Better Gun
+   Sounds** on the **Advanced** page should say `a bang for every round`.
+7. Set **Better Gun Sounds Volume**, take out a listed weapon, move its slider and fire a long burst. **Measured** shows the result.
 
 **To update,** close the game and replace only `FireRate.asi`. Your rates are in `FireRate.ini`, so keep that file.
 
@@ -59,8 +73,8 @@ game file or save is touched, and switching it off puts the game's rates back.
 1. Close the game.
 2. Delete `FireRate.asi` and `FireRate.ini` from `mods`.
 
-The game goes back to its own rates. If you used the Better Gun Sounds volume slider, BGS keeps the last volume you set. To change it,
-edit the `volume` line in `BGS - Better Gun Sounds.ini`.
+The game goes back to its own rates. BGS works without FireRate, and keeps the last volume you set: to change it, edit the `volume` line
+in `BGS - Better Gun Sounds.ini`. To remove BGS too, delete the items named `BGS - Better Gun Sounds` from `mods`.
 
 ## The menu
 
@@ -69,8 +83,8 @@ edit the `volume` line in `BGS - Better Gun Sounds.ini`.
 | Row | What it does |
 |---|---|
 | Change Fire Rates | The main switch. Off: the game's own rates |
-| Overlay | The box in the bottom right: Off, While Holding a Gun, or Always |
-| Better Gun Sounds Volume | 0 to 100%. Only there when BGS is installed |
+| Overlay | The box in the bottom right with the target and measured rate: Off (the default), While Holding a Gun, or Always |
+| Better Gun Sounds Volume | 0 to 100%, saved in BGS's own settings file. Only there when BGS is installed |
 | Assault Rifles, SMGs, LMGs, Automatic Pistols | A page for each group, with its own switch and a slider for each weapon |
 | Weapon, Target, Measured | The weapon in your hand, the rate you set and the rate of your last burst |
 | Status | Whether the game's fire rates were found in memory |
@@ -81,39 +95,40 @@ for that session only.
 
 ## Weapons
 
-The real guns are guesses for the game's fictional ones, and the starting rates are only a starting point.
+The default is the game's own rate, to the nearest 25. The real guns are guesses for the game's fictional ones.
 
-| Weapon | Based on | Game's rate (rpm) | Starting rate (rpm) |
-|---|---|---:|---:|
-| **Assault rifles** | | | |
-| Duke 556 | M16 | 700 | 750 |
-| Kozlov Hind | AK pattern | 600 | 600 |
-| Kozlov KZ-59 | AK pattern | 600 | 600 |
-| AdB FRA | FN rifle | 650 | 700 |
-| Hillinger Heathen | | 900 | 700 |
-| Vom Feuer VF-G1 | G36 pattern | 750 | 750 |
-| **SMGs** | | | |
-| AdB PD-90 | P90 | 896 | 900 |
-| Vom Feuer VF5 | MP5 | 800 | 800 |
-| Vom Feuer VF5C | MP5K | 800 | 900 |
-| BZI Vatra | | 949 | 700 |
-| Wortham W-10 | | 1091 | 800 |
-| Zhang Wu Type 9 | | 900 | 750 |
-| Schlamm DW-9 | | 1000 | 900 |
-| Deever Tech DSG | | 900 | 800 |
-| **LMGs** | | | |
-| Goodwin LMG 6 | | 600 | 700 |
-| AdB M350 | | 600 | 750 |
-| **Automatic pistols** | | | |
-| Klose K17 MCD | Glock with an auto switch | 857 | 1200 |
-| Girardi ES18 | | 1200 | 1100 |
+| Weapon | Based on | Default (rpm) |
+|---|---|---:|
+| **Assault rifles** | | |
+| Duke 556 | M16 | 700 |
+| Kozlov Hind | AK pattern | 600 |
+| Kozlov KZ-59 | AK pattern | 600 |
+| AdB FRA | FN rifle | 650 |
+| Hillinger Heathen | | 900 |
+| Vom Feuer VF-G1 | G36 pattern | 750 |
+| **SMGs** | | |
+| AdB PD-90 | P90 | 900 |
+| Vom Feuer VF5 | MP5 | 800 |
+| Vom Feuer VF5C | MP5K | 800 |
+| BZI Vatra | | 950 |
+| Wortham W-10 | | 1100 |
+| Zhang Wu Type 9 | | 900 |
+| Schlamm DW-9 | | 1000 |
+| Deever Tech DSG | | 900 |
+| **LMGs** | | |
+| Goodwin LMG 6 | | 600 |
+| AdB M350 | | 600 |
+| **Automatic pistols** | | |
+| Klose K17 MCD | Glock with an auto switch | 850 |
+| Girardi ES18 | | 1200 |
 
 The two pistols haven't been tried in the game yet.
 
 ## Good to know
 
 - **Your frame rate limits the choice.** The game fires on whole frames, so the real rate is your frames per second x 60, divided by
-  a whole number. The slider gets you to one of these, usually the nearest:
+  a whole number. By default you get the first one at or below the rate you set, as in the game. **Frame Compensation** at 50% gets you
+  the nearest one instead, so some guns then fire faster:
 
   | Frame rate | Rates the game can really fire at |
   |---|---|
@@ -135,7 +150,8 @@ Open `ViceHook.log` in your `mods` folder and look for the lines with `[FireRate
 | `native ... not found in this game: FireRate stops` | This game build isn't supported |
 | Status says `the game's rates were not found` | This game build may be different, or another mod changed the same data |
 | `(not in the list)` | FireRate has no rate for that weapon |
-| Measured is far from Target | Usually the frame rate, see above. You can also try another **Frame Compensation** |
+| Measured is below Target | Usually the frame rate, see above. You can also try **Frame Compensation** at 50% |
+| The shots you hear don't match the shots you fire | BGS is missing or its version isn't known. **Better Gun Sounds** on the **Advanced** page says which |
 
 ## Build from source
 
@@ -157,9 +173,12 @@ version.
 
 ## Credits
 
-- [Kerosene](https://github.com/ACDevkit/Kerosene) by ACDevkit and its contributors, for the menu. Its addon header is under the
-  [MIT licence](include/LICENSE-kerosene_addon.txt).
-- [BGS - Better Gun Sounds](https://github.com/Kepyyy/BGS-Better-Gun-Sounds) by Kepyyy.
+- [Kerosene](https://github.com/ACDevkit/Kerosene) by ACDevkit and its contributors, for the menu.
+- [BGS - Better Gun Sounds](https://github.com/Kepyyy/BGS-Better-Gun-Sounds) by Kepyyy, for the sound of every shot.
 - ViceHook and LarpCity, which FireRate runs on.
+
+## License
+
+[GPL-3.0-or-later](LICENSE). Kerosene's addon header in `include\` keeps its own [MIT licence](include/LICENSE-kerosene_addon.txt).
 
 A fan project, not affiliated with Rockstar Games or Take-Two Interactive.
