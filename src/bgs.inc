@@ -171,7 +171,7 @@ static void attach(HMODULE m) {
     logf("BGS: found, its shot check at +0x%X now asks this plugin", static_cast<unsigned>(g_site - base));
 }
 
-// Once a second: BGS may load after this plugin, or be reloaded.
+// After looking for BGS, and when its switch in the menu is used.
 static void keep(bool on) {
     const HMODULE m = GetModuleHandleW(kModule);
     if (!m) {

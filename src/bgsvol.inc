@@ -7,20 +7,6 @@ static int g_want = -1;           // percent to write, -1: nothing to write
 static ULONGLONG g_next = 0;
 static KeroItem g_item = 0;
 
-static bool load(std::string& text) {
-    HANDLE f = CreateFileW(g_path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
-    if (f == INVALID_HANDLE_VALUE) return false;
-    LARGE_INTEGER size{};
-    DWORD got = 0;
-    bool ok = GetFileSizeEx(f, &size) && size.QuadPart > 0 && size.QuadPart < 1 << 20;
-    if (ok) {
-        text.resize(static_cast<size_t>(size.QuadPart));
-        ok = ReadFile(f, &text[0], static_cast<DWORD>(text.size()), &got, nullptr) && got == text.size();
-    }
-    CloseHandle(f);
-    return ok;
-}
-
 // Where the number of the "volume = 0.35 ; everything, 0 to 3" line starts and ends.
 static bool find(const std::string& t, size_t& from, size_t& to) {
     for (size_t line = 0; line < t.size();) {
@@ -44,7 +30,7 @@ static bool find(const std::string& t, size_t& from, size_t& to) {
 static int percent() {  // -1: BGS isn't here, or its file has no volume
     std::string t;
     size_t a, b;
-    if (g_path.empty() || !load(t) || !find(t, a, b)) return -1;
+    if (g_path.empty() || !readText(g_path, t) || !find(t, a, b)) return -1;
     const double v = strtod(t.substr(a, b - a).c_str(), nullptr) * 100.0;
     return v > 100.0 ? 100 : static_cast<int>(v + 0.5);
 }
@@ -52,19 +38,11 @@ static int percent() {  // -1: BGS isn't here, or its file has no volume
 static bool write(int pct) {
     std::string t;
     size_t a, b;
-    if (!load(t) || !find(t, a, b)) return false;
+    if (!readText(g_path, t) || !find(t, a, b)) return false;
     char v[16];
     snprintf(v, sizeof(v), "%d.%02d", pct / 100, pct % 100);
     t.replace(a, b - a, v);
-    const std::wstring tmp = g_path + L".new";
-    HANDLE f = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
-    if (f == INVALID_HANDLE_VALUE) return false;
-    DWORD n = 0;
-    const bool whole = WriteFile(f, t.data(), static_cast<DWORD>(t.size()), &n, nullptr) && n == t.size();
-    CloseHandle(f);
-    if (whole && MoveFileExW(tmp.c_str(), g_path.c_str(), MOVEFILE_REPLACE_EXISTING)) return true;
-    DeleteFileW(tmp.c_str());
-    return false;
+    return swapText(g_path, t);
 }
 
 static void tick(bool now) {  // while the slider moves, at most four writes a second

@@ -6,8 +6,11 @@
 // and checked once a second, because loading a save puts the game's own back. Weapons of one class
 // share the number, so other people's guns of that class fire at the same rate meanwhile.
 //
-// With BGS - Better Gun Sounds installed, it also makes BGS play a bang for every round (bgs.inc) and has a
-// slider for its volume (bgsvol.inc).
+// It looks for a gun sound mod, because the game's own full-auto sound keeps its original pace:
+//  - BGS - Better Gun Sounds: makes it play a bang for every round (bgs.inc), and has a slider for its volume (bgsvol.inc);
+//  - Realistic Guns by Back2Back: follows the rounds by itself, so a slider for its volume (rguns.inc), and the game's own
+//    shots are silenced under it (gameshots.inc).
+// Each has its own code here, which only touches that mod.
 //
 // Two parts:
 //  - a ViceHook script of its own (works with or without Kerosene);
@@ -19,17 +22,22 @@
 // without ViceHook.lib and only uses calls ViceHook 0.3.x already has.
 
 #include <windows.h>
+#include <algorithm>
+#include <atomic>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <cwchar>
+#include <map>
+#include <set>
 #include <string>
 #include <vector>
 
 #include "../include/kerosene_addon.h"
 
-#define FIRERATE_VERSION "0.6.2"
+#define FIRERATE_VERSION "0.7.1"
 
 // ---------------------------------------------------------------------------
 // ViceHook API (resolved at run time)
@@ -46,6 +54,10 @@ using DrawRectFn = void (*)(float, float, float, float, uint32_t);
 using DrawTextFn = void (*)(const char*, float, float, float, uint32_t, int);
 using LogLineFn = void (*)(const char*);
 using GetU32Fn = uint32_t (*)();
+using GetBaseFn = void* (*)();
+using HookInstallFn = int (*)(HMODULE, void*, void*, void**, const void*, int);
+using HookRemoveFn = BOOL (*)(int);
+using UnloadHandlerFn = void (*)(HMODULE, void (*)());
 
 ScriptRegisterFn scriptRegister;
 ScriptUnregisterFn scriptUnregister;
@@ -59,6 +71,10 @@ DrawTextFn drawText;
 LogLineFn logLine;
 GetU32Fn getGameVersion;
 GetU32Fn getHookVersion;
+GetBaseFn getGameBase;
+HookInstallFn hookInstall;
+HookRemoveFn hookRemove;
+UnloadHandlerFn unloadHandlerRegister;
 
 template <typename T>
 static bool get(HMODULE h, const char* name, T& out) {
@@ -79,6 +95,10 @@ static bool resolve() {
     get(h, "logLine", logLine);
     get(h, "getGameVersion", getGameVersion);
     get(h, "getHookVersion", getHookVersion);
+    get(h, "getGameBase", getGameBase);
+    get(h, "hookInstall", hookInstall);
+    get(h, "hookRemove", hookRemove);
+    get(h, "unloadHandlerRegister", unloadHandlerRegister);
     return ok;
 }
 }  // namespace vh
@@ -227,14 +247,17 @@ static const int kRpmMin = 30, kRpmMax = 3000;
 static const size_t kMaxWeapons = 512;  // g_weapons never grows past this, so pointers into it stay valid
 
 #include "rates.inc"
+#include "files.inc"
 #include "bgs.inc"
 #include "bgsvol.inc"
+#include "rguns.inc"
 
 struct Config {
     bool enabled = true;
     int overlay = 0;           // 0 off, 1 while holding a gun, 2 always
     bool logShots = false;
     bool bgsEveryRound = true; // BGS - Better Gun Sounds plays a bang for every round (bgs.inc)
+    bool rgunsMute = true;     // with Realistic Guns, the game's own shots are silent (gameshots.inc)
     int frameCompPct = 0;      // percent of a frame taken off the time between shots
     float overlayX = 0.74f, overlayY = 0.86f;
     bool generalDirty = false;
@@ -360,6 +383,7 @@ static void loadConfig() {
     if (cfg.overlay < 0 || cfg.overlay > 2) cfg.overlay = 0;
     cfg.logShots = iniInt(L"general", L"log_shots", 0) != 0;
     cfg.bgsEveryRound = iniInt(L"general", L"bgs_every_round", 1) != 0;
+    cfg.rgunsMute = iniInt(L"general", L"rguns_mute_game", 1) != 0;
     cfg.frameCompPct = iniInt(L"general", L"frame_compensation", 0);
     if (cfg.frameCompPct < 0) cfg.frameCompPct = 0;
     if (cfg.frameCompPct > 100) cfg.frameCompPct = 100;
@@ -422,6 +446,7 @@ static void saveConfig() {
         snprintf(v, sizeof(v), "%d", cfg.overlay);
         iniWrite("general", "overlay", v);
         iniWrite("general", "bgs_every_round", cfg.bgsEveryRound ? "1" : "0");
+        iniWrite("general", "rguns_mute_game", cfg.rgunsMute ? "1" : "0");
         snprintf(v, sizeof(v), "%d", cfg.frameCompPct);
         iniWrite("general", "frame_compensation", v);
         iniWrite("general", "log_shots", cfg.logShots ? "1" : "0");
@@ -486,12 +511,17 @@ struct State {
     float frameMs = 16.7f;
     // Burst summary for ViceHook.log: shots, first and last shot.
     int burstShots = 0, burstFirst = 0, burstLast = 0;
+    double rgunsLast = -1e9;     // the last round Realistic Guns played, and the ones it skipped (by its own rule)
+    int rgunsSkipped = 0;
     // How often this script runs (ticks a second), next to the game's own frame time.
     int ticksThisSecond = 0, secondStart = 0;
     float tickRate = 0.0f;
 } st;
 
 static const KeroseneApiV1* g_api = nullptr;  // set while the Kerosene addon is running
+
+#include "gameshots.inc"
+#include "soundmod.inc"
 
 static void resetWeapon(uint32_t weapon) {
     st.weapon = weapon;
@@ -509,12 +539,18 @@ static void endBurst(int rpm) {
     if (st.burstShots >= 3) {
         int span = st.burstLast - st.burstFirst;
         int avg = span / (st.burstShots - 1);
+        char sound[96] = "";
+        if (soundmod::g_bgs) snprintf(sound, sizeof(sound), "; %d bang(s) BGS would have missed", bgs::g_extra);
+        else if (rguns::g_on) snprintf(sound, sizeof(sound), "; %d too close together for Realistic Guns, %d game shot(s) silenced", st.rgunsSkipped,
+                                       gameshots::g_silenced.load());
         logf("burst 0x%08X: %d shots in %d ms, %d ms apart = %d rpm (target %s%d rpm, changes %s); "
-             "script ran %.1f times/s, game frame %.1f ms; %d bang(s) BGS would have missed",
+             "script ran %.1f times/s, game frame %.1f ms%s",
              st.weapon, st.burstShots, span, avg, avg > 0 ? 60000 / avg : 0, rpm ? "" : "none, ", rpm,
-             cfg.enabled ? "on" : "off", st.tickRate, st.frameMs, bgs::g_extra);
+             cfg.enabled ? "on" : "off", st.tickRate, st.frameMs, sound);
     }
     bgs::g_extra = 0;
+    st.rgunsSkipped = 0;
+    gameshots::g_silenced = 0;
     st.burstShots = 0;
 }
 
@@ -523,6 +559,9 @@ static void recordShot(int now, int rpm) {
     if (st.burstShots == 0) st.burstFirst = now;
     st.burstLast = now;
     ++st.burstShots;
+    const double at = clockMs();
+    if (at - st.rgunsLast < rguns::kSkipsMs) ++st.rgunsSkipped;
+    else st.rgunsLast = at;
     int dt = now - st.lastShot;
     if (st.shots > 0 && dt > 0 && dt < 400) {  // part of one burst of fire
         st.intervals[st.headInterval] = dt;
@@ -689,6 +728,7 @@ static void scriptMain() {
         // five seconds after the first frame with a player.
         static ULONGLONG firstPed = 0;
         static bool scanned = false;
+        const bool wasScanned = scanned;
         if (ped.valid() && !scanned) {
             if (!firstPed) firstPed = GetTickCount64();
             if (GetTickCount64() - firstPed > 5000) {
@@ -697,6 +737,7 @@ static void scriptMain() {
             }
         }
         if (!ped.valid()) {
+            gameshots::g_mine = false;
             firstPed = 0;  // loading: look for the rates again once the player is back
             scanned = false;
             vh::scriptWait(0);
@@ -716,12 +757,10 @@ static void scriptMain() {
         }
         Target t = targetFor(weapon);
         if (scanned) applyRate(weapon, drawn, t);
-        static ULONGLONG nextBgs = 0;
-        if (GetTickCount64() >= nextBgs) {
-            nextBgs = GetTickCount64() + 1000;
-            bgs::keep(cfg.bgsEveryRound);
-        }
+        soundmod::tick(scanned);
+        gameshots::tick(weapon, drawn || scanned != wasScanned);
         bgsvol::tick(false);
+        rguns::tick();
 
         if (st.gun) {
             // The flag is up on every frame that fires a round. (0.6.0 counted the ammo, which missed some.)
@@ -747,6 +786,7 @@ static KeroItem g_limiterItem = 0;
 
 static void KEROSENE_CALL onLimiter(void*, int32_t v) { cfg.enabled = v != 0; cfg.generalDirty = true; touched(); }
 static void KEROSENE_CALL onOverlay(void*, int32_t v) { cfg.overlay = v; cfg.generalDirty = true; touched(); }
+static void KEROSENE_CALL onRgunsMute(void*, int32_t v) { cfg.rgunsMute = v != 0; cfg.generalDirty = true; touched(); }
 static void KEROSENE_CALL onBgs(void*, int32_t v) {
     cfg.bgsEveryRound = v != 0;
     bgs::keep(cfg.bgsEveryRound);
@@ -799,6 +839,9 @@ static void KEROSENE_CALL infoStatus(void*, char* out, uint32_t cap) {
 }
 
 static void KEROSENE_CALL infoBgs(void*, char* out, uint32_t cap) { snprintf(out, cap, "%s", bgs::g_state); }
+static void KEROSENE_CALL infoSoundMod(void*, char* out, uint32_t cap) { snprintf(out, cap, "%s", soundmod::name()); }
+static void KEROSENE_CALL infoRguns(void*, char* out, uint32_t cap) { snprintf(out, cap, "%s", soundmod::both() ? rguns::g_state : gameshots::state()); }
+static void KEROSENE_CALL infoTwoMods(void*, char* out, uint32_t cap) { snprintf(out, cap, "two are on, keep one"); }
 
 static void KEROSENE_CALL infoMeasured(void*, char* out, uint32_t cap) {
     int m = measuredRpm();
@@ -812,7 +855,11 @@ static void KEROSENE_CALL onEffectsOff(void*, const KeroEventV1*) {
     if (g_api && g_limiterItem) g_api->item_set_toggle(g_api->context, g_limiterItem, 0);
 }
 
-static void KEROSENE_CALL onMenuOpened(void*, const KeroEventV1*) {  // BGS's file may have been edited by hand
+static void KEROSENE_CALL onMenuOpened(void*, const KeroEventV1*) {  // the volume may have been changed elsewhere
+    if (rguns::g_on && rguns::g_want < 0) {
+        rguns::readMenu();
+        soundmod::showVolume();
+    }
     const int v = bgsvol::g_want < 0 && bgsvol::g_item ? bgsvol::percent() : -1;
     if (v >= 0 && g_api) g_api->item_set_int(g_api->context, bgsvol::g_item, v);
 }
@@ -838,10 +885,22 @@ static void buildMenu(const KeroseneApiV1* api) {
     api->add_list(c, main, "Overlay", "The box in the bottom right: weapon hash, target and measured rate.",
                   kOverlay, 3, cfg.overlay, onOverlay, nullptr);
 
-    if (const int v = bgsvol::percent(); v >= 0)
+    if (soundmod::both())
+        api->add_info(c, main, "Gun Sound Mods",
+        "BGS - Better Gun Sounds and Realistic Guns are both on, so you hear two bangs for every shot. "
+        "Remove or switch off one of them. The End key also does something in both.", infoTwoMods, nullptr);
+
+    if (const int v = soundmod::g_bgs ? bgsvol::percent() : -1; v >= 0)
         bgsvol::g_item = api->add_int(c, main, "Better Gun Sounds Volume",
             "How loud the gunshots of BGS - Better Gun Sounds are, echoes included. 0 is silent. "
             "It's saved in BGS's own settings file.", v, 0, 100, 1, "%d%%", bgsvol::onSlider, nullptr);
+    if (rguns::g_on) {
+        soundmod::g_rgunsVolume = api->add_int(c, main, "Realistic Guns Volume",
+            "How loud Realistic Guns by Back2Back is, explosions included. 0 is silent. This is the same volume as in its "
+            "own menu, and it moves in steps of 10, a few steps a second.", 100, 0, 100, rguns::kStep, "%d%%", rguns::onSlider, nullptr);
+        soundmod::showVolume();
+        api->register_tick(c, soundmod::onUiTick, nullptr);
+    }
 
     api->add_header(c, main, "Weapons");
     for (Group& g : g_groups) {
@@ -868,11 +927,22 @@ static void buildMenu(const KeroseneApiV1* api) {
 
     const KeroMenu adv = api->menu_create(c, "Fire Rate: Advanced");
     if (adv) {
-        api->add_link(c, main, "Advanced", "Better Gun Sounds, matching the frame rate, and the shot log.", adv);
-        api->add_toggle(c, adv, "Better Gun Sounds: Every Round",
-                        "BGS plays one bang for several rounds when a gun fires on every frame. On: a bang for each.",
-                        cfg.bgsEveryRound ? 1 : 0, onBgs, nullptr);
-        api->add_info(c, adv, "Better Gun Sounds", "What BGS - Better Gun Sounds does now.", infoBgs, nullptr);
+        api->add_link(c, main, "Advanced", "The gun sound mod, matching the frame rate, and the shot log.", adv);
+        api->add_info(c, adv, "Gun Sound Mod", "The gun sound mod that was found when Kerosene started: BGS - Better Gun "
+                      "Sounds or Realistic Guns by Back2Back. Reload the plugins to look again.", infoSoundMod, nullptr);
+        if (soundmod::g_bgs) {
+            api->add_toggle(c, adv, "Better Gun Sounds: Every Round",
+                            "BGS plays one bang for several rounds when a gun fires on every frame. On: a bang for each.",
+                            cfg.bgsEveryRound ? 1 : 0, onBgs, nullptr);
+            api->add_info(c, adv, "Better Gun Sounds", "What BGS - Better Gun Sounds does now.", infoBgs, nullptr);
+        }
+        if (rguns::g_on && !soundmod::g_bgs)
+            api->add_toggle(c, adv, "Realistic Guns: Mute the Game's Shots",
+                            "The game's own gunshots would play over those of Realistic Guns. On: they are silent.",
+                            cfg.rgunsMute ? 1 : 0, onRgunsMute, nullptr);
+        if (rguns::g_on)
+            api->add_info(c, adv, "Realistic Guns", "What Realistic Guns does now. It skips a round that comes less "
+                      "than 45 ms after the last one, so bangs can be missing from guns set above about 825 rpm.", infoRguns, nullptr);
         api->add_int(c, adv, "Frame Compensation",
                      "The game only fires on whole frames, which slows guns down. This takes part of a frame off the "
                      "time between shots. Raise it if Measured stays below Target.",
@@ -902,6 +972,7 @@ KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_init(const KeroseneApiV1* a
     if (api->abi_major != KEROSENE_ADDON_ABI_MAJOR) return KEROSENE_UNSUPPORTED_ABI;
     loadConfig();  // no-op when the script already loaded it
     g_api = api;
+    soundmod::look();
     buildMenu(api);
     return KEROSENE_OK;
 }
@@ -915,6 +986,7 @@ KEROSENE_EXPORT void KEROSENE_CALL kerosene_addon_shutdown(void) {
     g_limiterItem = 0;
     bgsvol::tick(true);
     bgsvol::g_item = 0;
+    soundmod::g_rgunsVolume = 0;
     for (Group& g : g_groups) g.page = 0;
 }
 }

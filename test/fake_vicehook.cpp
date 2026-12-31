@@ -30,7 +30,8 @@ E uint64_t* nativeCall() {
     else if (g_id == 0xAE6600DA1235EB35ull) g_r[0] = 0x39D5C192;
     return g_r;
 }
-E void logLine(const char* s) { if (!g_quiet || strstr(s, "BGS")) printf("    log: %s\n", s); }  // g_quiet: only what is about BGS
+E char g_soundMod[128] = ""; E int g_looks = 0;  // the last line about the gun sound mod, and how many there were
+E void logLine(const char* s) { if (const char* m = strstr(s, "gun sound mod: ")) { strncpy(g_soundMod, m + 15, 127); ++g_looks; } if (!g_quiet || strstr(s, "BGS")) printf("    log: %s\n", s); }  // g_quiet: only what is about BGS
 E void drawRect(float, float, float, float, uint32_t) {}
 E void drawText(const char*, float, float, float, uint32_t, int) {}
 E uint32_t getGameVersion() { return 1794606036; }
@@ -38,9 +39,11 @@ E uint32_t getHookVersion() { return 0x001D02; }
 // For BGS: an empty game image, and its own hooks for running outside the game.
 E void* getGameBase() { static void* p = VirtualAlloc(nullptr, 0xA000000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE); return p; }
 E int worldGetAll(int, void*, int) { return 0; }
-static uint64_t nothing(uint64_t, uint64_t, uint64_t, uint64_t) { return 0; }
-E int hookInstall(HMODULE, void*, void*, void** orig, const void*, int) { *orig = (void*)&nothing; return 1; }
-E BOOL hookRemove(int) { return TRUE; }
+// The game's sound function: counts the sounds that reach it.
+E int g_played = 0; E void* g_hookFn = nullptr; E void* g_hookAt = nullptr;
+static uint64_t nothing(uint64_t, uint64_t, uint64_t, uint64_t) { ++g_played; return 0; }
+E int hookInstall(HMODULE, void* at, void* fn, void** orig, const void*, int) { *orig = (void*)&nothing; g_hookAt = at; g_hookFn = fn; return 1; }
+E BOOL hookRemove(int) { g_hookFn = g_hookAt = nullptr; return TRUE; }
 E bool testEndKey() { return false; }
 E const uint8_t* testFindSheet(void*, uint32_t, uint32_t) { return nullptr; }
 E bool testRay(void**) { return false; }

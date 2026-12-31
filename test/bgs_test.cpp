@@ -1,5 +1,5 @@
 // Runs the real BGS - Better Gun Sounds.asi and the built FireRate.asi together, outside the game, and counts the
-// shots BGS writes to its log.   bgs_test <folder with BGS, its sounds and FireRate.asi> <1, 2 or 3>
+// shots BGS writes to its log.   bgs_test <folder with BGS, its sounds and FireRate.asi> <1, 2, 3 or 4>
 #include <windows.h>
 #include <cstdio>
 #include <cstring>
@@ -57,7 +57,7 @@ static double loud(const char* what, int every) {  // returns the level of a 1.4
     *g_shooting = 0; const double r = db(std::sqrt(g_sum / g_n));
     printf("     %-34s peak %5.2f (%6.1f dB)   average %6.1f dB\n", what, g_peak, db(g_peak), r); return r;
 }
-static int volumes(HMODULE f, HMODULE b) {
+static int volumes(HMODULE f, HMODULE b, bool second) {  // in two parts, so they can run at the same time
     const std::wstring ini = g_dir + L"\\" + kBgs + L".ini", log = g_dir + L"\\" + kBgs + L".log";
     KeroseneApiV1 a; void** p = (void**)&a; for (size_t i = 0; i < sizeof(a) / 8; ++i) p[i] = (void*)&any;
     a.size = offsetof(KeroseneApiV1, subscribe); a.abi_major = 1; a.abi_minor = 0; a.context = nullptr; a.add_int = (decltype(a.add_int))in; a.get_state = (decltype(a.get_state))zero;
@@ -65,7 +65,8 @@ static int volumes(HMODULE f, HMODULE b) {
     check(g_slide && g_slideAt == 35, "the slider starts at the volume in BGS's file (35%)"); if (!g_slide) return 1;
     g_mix = (void (*)(float*, int))GetProcAddress(b, "mixForTest");
     const std::string before = text(ini); double at35 = 0, at10 = 0;
-    for (int v : {35, 20, 15, 10, 5, 0}) {
+    const std::vector<int> part = second ? std::vector<int>{20, 5, 0} : std::vector<int>{35, 15, 10};
+    for (int v : part) {
         g_slide(nullptr, v); for (int i = 0; i < 26; ++i) mixed(47);
         char line[40]; snprintf(line, sizeof line, " volume=%g", v / 100.0);
         const std::string l = text(log); const size_t last = l.rfind("SETTINGS read=36");
@@ -73,7 +74,7 @@ static int volumes(HMODULE f, HMODULE b) {
         loud("  2-frame gaps (about 640 rpm)", 2); const double r = loud("  every frame (about 1280 rpm)", 1);
         if (v == 35) at35 = r; if (v == 10) at10 = r;
     }
-    check(at35 - at10 > 6, "10% is clearly quieter than 35%");
+    if (!second) check(at35 - at10 > 6, "10% is clearly quieter than 35%");
     for (int v = 0; v <= 35; ++v) { g_slide(nullptr, v); frame(20); }  // held down
     for (int i = 0; i < 26; ++i) mixed(47);
     check(text(ini) == before, "back at 35%: the file is exactly as it was");
@@ -98,7 +99,7 @@ int wmain(int, wchar_t** v) {
         burst("BGS alone, a round every second frame", 17, 47, 9, second);
     }
     HMODULE f = load(L"FireRate"); if (!f) return 2; idle(25);
-    if (v[2][0] == L'3') volumes(f, b);
+    if (v[2][0] >= L'3') volumes(f, b, v[2][0] == L'4');
     else if (first) {
         burst("with FireRate, a round every frame", 17, 47, 17, every);
         burst("with FireRate, a round every second frame", 17, 47, 9, second);
@@ -114,9 +115,9 @@ int wmain(int, wchar_t** v) {
         burst("FireRate unloaded: BGS as before", 10, 47, 1, every);
         f = load(L"FireRate"); idle(25);
         burst("FireRate loaded again", 10, 47, 10, every);
-        drop(b); idle(25);
-        b = load(kBgs); idle(25);
-        burst("BGS loaded again (its log starts over)", 10, 47, 10, every);
+        drop(f); drop(b); idle(5);  // the plugin reload key
+        b = load(kBgs); f = load(L"FireRate"); idle(25);
+        burst("all plugins reloaded (BGS's log starts over)", 10, 47, 10, every);
     }
     drop(f); drop(b); idle(5);
     printf("%s\n", bad ? "FAIL" : "PASS"); return bad;
