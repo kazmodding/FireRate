@@ -24,6 +24,7 @@
 #include <windows.h>
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
@@ -37,7 +38,7 @@
 
 #include "../include/kerosene_addon.h"
 
-#define FIRERATE_VERSION "0.7.1"
+#define FIRERATE_VERSION "0.8.2"
 
 // ---------------------------------------------------------------------------
 // ViceHook API (resolved at run time)
@@ -247,6 +248,7 @@ static const int kRpmMin = 30, kRpmMax = 3000;
 static const size_t kMaxWeapons = 512;  // g_weapons never grows past this, so pointers into it stay valid
 
 #include "rates.inc"
+#include "hold.inc"
 #include "files.inc"
 #include "bgs.inc"
 #include "bgsvol.inc"
@@ -258,7 +260,8 @@ struct Config {
     bool logShots = false;
     bool bgsEveryRound = true; // BGS - Better Gun Sounds plays a bang for every round (bgs.inc)
     bool rgunsMute = true;     // with Realistic Guns, the game's own shots are silent (gameshots.inc)
-    int frameCompPct = 0;      // percent of a frame taken off the time between shots
+    int even = 20;             // %: how far the rate may move so that all gaps are the same (hold.inc)
+    bool hold = true;          // the interval is set again after every round, so the rate is the same at any frame rate (hold.inc)
     float overlayX = 0.74f, overlayY = 0.86f;
     bool generalDirty = false;
 } cfg;
@@ -384,9 +387,9 @@ static void loadConfig() {
     cfg.logShots = iniInt(L"general", L"log_shots", 0) != 0;
     cfg.bgsEveryRound = iniInt(L"general", L"bgs_every_round", 1) != 0;
     cfg.rgunsMute = iniInt(L"general", L"rguns_mute_game", 1) != 0;
-    cfg.frameCompPct = iniInt(L"general", L"frame_compensation", 0);
-    if (cfg.frameCompPct < 0) cfg.frameCompPct = 0;
-    if (cfg.frameCompPct > 100) cfg.frameCompPct = 100;
+    cfg.hold = iniInt(L"general", L"hold_rate", 1) != 0;
+    cfg.even = iniInt(L"general", L"even_rhythm", 20);
+    if (cfg.even < 0 || cfg.even > 35) cfg.even = 20;
     cfg.overlayX = iniFloat(L"general", L"overlay_x", cfg.overlayX);
     cfg.overlayY = iniFloat(L"general", L"overlay_y", cfg.overlayY);
     std::vector<wchar_t> buf(64 * 1024);
@@ -447,8 +450,9 @@ static void saveConfig() {
         iniWrite("general", "overlay", v);
         iniWrite("general", "bgs_every_round", cfg.bgsEveryRound ? "1" : "0");
         iniWrite("general", "rguns_mute_game", cfg.rgunsMute ? "1" : "0");
-        snprintf(v, sizeof(v), "%d", cfg.frameCompPct);
-        iniWrite("general", "frame_compensation", v);
+        iniWrite("general", "hold_rate", cfg.hold ? "1" : "0");
+        snprintf(v, sizeof(v), "%d", cfg.even);
+        iniWrite("general", "even_rhythm", v);
         iniWrite("general", "log_shots", cfg.logShots ? "1" : "0");
         cfg.generalDirty = false;
     }
@@ -513,12 +517,18 @@ struct State {
     int burstShots = 0, burstFirst = 0, burstLast = 0;
     double rgunsLast = -1e9;     // the last round Realistic Guns played, and the ones it skipped (by its own rule)
     int rgunsSkipped = 0;
+    bool slow = false, burstSlow = false;  // slow motion now, and in this burst
+    int sets = 0;                // how often hold.inc set the interval in this burst, and how long that took
+    double setMs = 0, setMax = 0;
     // How often this script runs (ticks a second), next to the game's own frame time.
     int ticksThisSecond = 0, secondStart = 0;
     float tickRate = 0.0f;
 } st;
 
 static const KeroseneApiV1* g_api = nullptr;  // set while the Kerosene addon is running
+
+static hold::Gun g_hold;
+static hold::Clock g_clock;
 
 #include "gameshots.inc"
 #include "soundmod.inc"
@@ -533,6 +543,11 @@ static void resetWeapon(uint32_t weapon) {
     st.nIntervals = st.headInterval = 0;
     st.shots = 0;
     st.burstShots = 0;
+    st.burstSlow = false;
+    st.sets = 0;
+    st.setMs = st.setMax = 0;
+    hold::stop(g_hold);
+    g_hold.votes = 3;
 }
 
 static void endBurst(int rpm) {
@@ -547,7 +562,15 @@ static void endBurst(int rpm) {
              "script ran %.1f times/s, game frame %.1f ms%s",
              st.weapon, st.burstShots, span, avg, avg > 0 ? 60000 / avg : 0, rpm ? "" : "none, ", rpm,
              cfg.enabled ? "on" : "off", st.tickRate, st.frameMs, sound);
+        if (st.sets) logf("  rate held: set %d time(s), %.3f ms each, %.3f ms at most%s", st.sets, st.setMs / st.sets, st.setMax,
+                          g_hold.late() ? "; this gun takes a new time one round later" : "");
+        if (st.sets && g_hold.even) logf("  even rhythm: %d frame(s) between all rounds at the end", g_hold.even);
+        if (st.burstSlow) logf("  slow motion in this burst: its rpm counts game time, not what you see");
     }
+    st.burstSlow = false;
+    st.sets = 0;
+    st.setMs = st.setMax = 0;
+    hold::stop(g_hold);
     bgs::g_extra = 0;
     st.rgunsSkipped = 0;
     gameshots::g_silenced = 0;
@@ -563,7 +586,8 @@ static void recordShot(int now, int rpm) {
     if (at - st.rgunsLast < rguns::kSkipsMs) ++st.rgunsSkipped;
     else st.rgunsLast = at;
     int dt = now - st.lastShot;
-    if (st.shots > 0 && dt > 0 && dt < 400) {  // part of one burst of fire
+    if (st.slow) st.burstSlow = true;
+    if (st.shots > 0 && dt > 0 && dt < 400 && !st.slow) {  // part of one burst of fire
         st.intervals[st.headInterval] = dt;
         st.headInterval = (st.headInterval + 1) % 12;
         if (st.nIntervals < 12) ++st.nIntervals;
@@ -571,13 +595,14 @@ static void recordShot(int now, int rpm) {
         st.nIntervals = st.headInterval = 0;
     }
     if (cfg.logShots)
-        logf("shot 0x%08X dt %d ms, target %d rpm", st.weapon, st.shots > 0 ? dt : -1, rpm);
+        logf("shot 0x%08X dt %d ms, target %d rpm, set %.0f, before %.0f, frame %.0f", st.weapon, st.shots > 0 ? dt : -1, rpm, g_hold.set, g_hold.before,
+             g_hold.frame);
     st.lastShot = now;
     ++st.shots;
 }
 
 static int measuredRpm() {
-    if (st.nIntervals < 3) return 0;
+    if (st.nIntervals < 5) return 0;  // fewer say little: gaps are whole frames
     int sum = 0;
     for (int i = 0; i < st.nIntervals; ++i) sum += st.intervals[i];
     return sum > 0 ? static_cast<int>(60000.0 * st.nIntervals / sum + 0.5) : 0;
@@ -626,9 +651,23 @@ static void drawOverlay(const Target& t) {
 // ---------------------------------------------------------------------------
 // Keeping the held weapon's rate set
 // ---------------------------------------------------------------------------
+// The time between rounds for the rate that was asked for.
+static float periodOf(const Target& t) {
+    const float vanilla = mem::kSlots[t.slot].vanilla;
+    if (t.rpm <= 0) return vanilla;
+    // The slider moves in steps of 25: the step nearest the game's own rate is that rate exactly.
+    const float off = static_cast<float>(t.rpm) - 60.0f / vanilla;
+    return off > -12.5f && off < 12.5f ? vanilla : 60.0f / static_cast<float>(t.rpm);
+}
+
+// Realistic Guns stays silent for a round that comes too soon after the last one.
+static double leastGap() { return rguns::g_on && !soundmod::g_bgs ? rguns::kSkipsMs + 2 : 0; }  // + 2: its clock isn't the game's
+
+static double bend() { return cfg.even / 100.0; }
+
 static void applyRate(uint32_t weapon, bool drawn, const Target& t) {
     static ULONGLONG nextCheck = 0, nextSearch = 0;
-    static float compMs = 0.0f, lastWant = 0.0f;
+    static float lastWant = 0.0f;
     static int lastSlot = -1;
     const ULONGLONG tick = GetTickCount64();
 
@@ -643,35 +682,31 @@ static void applyRate(uint32_t weapon, bool drawn, const Target& t) {
     }
     if (t.slot < 0) return;
 
-    // The game fires on whole frames, so every gap runs over by about half a frame: take that off. It
-    // follows the frame rate between bursts only, so the rate doesn't wander while the gun fires.
-    const float tickMs = st.tickRate > 1.0f ? 1000.0f / st.tickRate : st.frameMs;
-    const float comp = tickMs * static_cast<float>(cfg.frameCompPct) / 100.0f;
-    static int lastPct = -1;
-    if (cfg.frameCompPct != lastPct || (st.burstShots == 0 && (comp > compMs + 6.0f || comp < compMs - 6.0f))) {
-        compMs = comp < 40.0f ? comp : 40.0f;
-        lastPct = cfg.frameCompPct;
+    float want = periodOf(t);
+    static int lastRpm = -1;
+    static bool lastHeld = false;
+    const bool held = cfg.hold && t.rpm > 0 && !st.slow;
+    // While the gun fires, holdRate sets the time after every round. Between bursts it is the plain one.
+    if (!drawn && t.slot == lastSlot && t.rpm == lastRpm && g_hold.rounds > 0) return;
+    const bool changed = t.slot != lastSlot || t.rpm != lastRpm || drawn || lastWant == 0.0f || held != lastHeld;
+    if (held) {
+        want = static_cast<float>(hold::quiet(g_hold, want * 1000.0, leastGap(), bend()) / 1000.0);
+        if (!changed && std::fabs(want - lastWant) < 0.004f) want = lastWant;  // small swings of the frame rate don't matter
     }
-    const float vanilla = mem::kSlots[t.slot].vanilla;
-    float want = vanilla;
-    if (t.rpm > 0) {
-        // The slider moves in steps of 25: the step nearest the game's own rate is that rate exactly.
-        const float off = static_cast<float>(t.rpm) - 60.0f / vanilla;
-        want = (off > -12.5f && off < 12.5f ? vanilla : 60.0f / static_cast<float>(t.rpm)) - compMs / 1000.0f;
-        if (want < 0.02f) want = 0.02f;
-    }
-    const bool changed = t.slot != lastSlot || want != lastWant || drawn;
-    if (!changed && tick < nextCheck) return;
+    const bool back = !changed && mem::g_set[t.slot] != want;
+    if (!changed && !back && tick < nextCheck) return;
     nextCheck = tick + 1000;
-    if (drawn && tick - mem::g_lastScan > 300000) mem::startScan("weapon drawn");  // the data may have moved
+    // The data may have moved. With the rate held, a gun that doesn't follow shows it (holdRate).
+    if (drawn && !cfg.hold && tick - mem::g_lastScan > 300000) mem::startScan("weapon drawn");
+    if (lastSlot >= 0 && t.slot != lastSlot && mem::g_set[lastSlot] != 0.0f && lastWant > 0.0f && mem::g_set[lastSlot] != lastWant)
+        mem::put(lastSlot, lastWant, nullptr);  // put away in the middle of a burst
 
     float before = 0.0f;
     const mem::Result r = mem::put(t.slot, want, &before);
     if (r == mem::kWritten) {
-        logf("rates: 0x%08X %.4f s -> %.4f s (target %d rpm, %.0f ms taken off for frames)", weapon, before, want, t.rpm,
-             t.rpm > 0 ? compMs : 0.0f);
+        if (!back && held == lastHeld) logf("rates: 0x%08X %.4f s -> %.4f s (target %d rpm)", weapon, before, want, t.rpm);
         // Not our change, so the game rebuilt its data (a save was loaded): look for new copies too.
-        if (!changed) mem::startScan("the game put its own rate back");
+        if (!changed && !back) mem::startScan("the game put its own rate back");
     } else if (r == mem::kFailed) {
         logf("rates: 0x%08X could not be written", weapon);
     } else if (r == mem::kNotFound && !mem::g_busy && tick >= nextSearch) {
@@ -679,13 +714,41 @@ static void applyRate(uint32_t weapon, bool drawn, const Target& t) {
         mem::startScan("this weapon's rate isn't where it was");
     }
     lastSlot = t.slot;
+    lastRpm = t.rpm;
+    lastHeld = held;
     // Not found: try again next second, as if it had just changed.
     lastWant = r == mem::kNotFound || r == mem::kFailed ? 0.0f : want;
+}
+
+// A round was fired: the time until the next one (hold.inc).
+static void holdRate(int now, const Target& t) {
+    if (!cfg.enabled || !cfg.hold || t.slot < 0 || t.rpm <= 0 || st.slow || mem::g_set[t.slot] == 0.0f) {
+        hold::stop(g_hold);
+        return;
+    }
+    const double ms = hold::round(g_hold, now, periodOf(t) * 1000.0, leastGap(), mem::g_set[t.slot] * 1000.0, bend());
+    const double t0 = clockMs();
+    const mem::Result r = mem::put(t.slot, static_cast<float>(ms / 1000.0), nullptr);
+    const double took = clockMs() - t0;
+    ++st.sets;
+    st.setMs += took;
+    if (took > st.setMax) st.setMax = took;
+    if (r == mem::kNotFound || r == mem::kFailed) {
+        hold::stop(g_hold);  // applyRate looks for it again
+        mem::g_set[t.slot] = 0.0f;
+    } else if (g_hold.strayed >= 10 && GetTickCount64() - mem::g_lastScan > 300000) {
+        g_hold.strayed = 0;
+        mem::startScan("the gun doesn't follow its rate");
+    }
 }
 
 static float secondsBetweenShots() {
     const int slot = mem::slotOf(st.weapon);
     if (slot < 0) return 0.0f;
+    if (g_hold.rounds > 0) {  // the shorter of the gaps that may be running now
+        const double a = hold::gapOf(g_hold, g_hold.set), b = hold::gapOf(g_hold, g_hold.before);
+        return static_cast<float>((a < b ? a : b) / 1000.0);
+    }
     return mem::g_set[slot] > 0.0f ? mem::g_set[slot] : mem::kSlots[slot].vanilla;
 }
 
@@ -714,6 +777,14 @@ static void scriptMain() {
         }
 
         int now = gameTimer();
+        static int lastNow = now;
+        static double lastReal = clockMs();
+        const double real = clockMs();
+        hold::frame(g_hold, now - lastNow);
+        g_clock.step(now - lastNow, real - lastReal);
+        st.slow = g_clock.slow();
+        lastNow = now;
+        lastReal = real;
         if (now - st.secondStart >= 1000 || now < st.secondStart) {
             st.tickRate = st.ticksThisSecond * 1000.0f / static_cast<float>(now - st.secondStart > 0 ? now - st.secondStart : 1000);
             st.ticksThisSecond = 0;
@@ -769,6 +840,7 @@ static void scriptMain() {
             st.lastShootingFlag = up;
             if (shot) {
                 recordShot(now, t.rpm);
+                holdRate(now, t);
             } else if (st.burstShots > 0 && now - st.burstLast >= 400) {
                 endBurst(t.rpm);
             }
@@ -793,7 +865,8 @@ static void KEROSENE_CALL onBgs(void*, int32_t v) {
     cfg.generalDirty = true;
     touched();
 }
-static void KEROSENE_CALL onFrameComp(void*, int32_t v) { cfg.frameCompPct = v; cfg.generalDirty = true; touched(); }
+static void KEROSENE_CALL onHold(void*, int32_t v) { cfg.hold = v != 0; hold::stop(g_hold); cfg.generalDirty = true; touched(); }
+static void KEROSENE_CALL onEven(void*, int32_t v) { cfg.even = v; hold::stop(g_hold); cfg.generalDirty = true; touched(); }
 static void KEROSENE_CALL onLogShots(void*, int32_t v) { cfg.logShots = v != 0; cfg.generalDirty = true; touched(); }
 
 static void KEROSENE_CALL onGroup(void* user, int32_t v) {
@@ -942,11 +1015,15 @@ static void buildMenu(const KeroseneApiV1* api) {
                             cfg.rgunsMute ? 1 : 0, onRgunsMute, nullptr);
         if (rguns::g_on)
             api->add_info(c, adv, "Realistic Guns", "What Realistic Guns does now. It skips a round that comes less "
-                      "than 45 ms after the last one, so bangs can be missing from guns set above about 825 rpm.", infoRguns, nullptr);
-        api->add_int(c, adv, "Frame Compensation",
-                     "The game only fires on whole frames, which slows guns down. This takes part of a frame off the "
-                     "time between shots. Raise it if Measured stays below Target.",
-                     cfg.frameCompPct, 0, 100, 5, "%d%%", onFrameComp, nullptr);
+                      "than 45 ms after the last one. With Hold the Rate on, rounds are kept at least that far apart.", infoRguns, nullptr);
+        api->add_toggle(c, adv, "Hold the Rate",
+                        "The game only fires on whole frames, so guns slow down at a low frame rate. On: every shot is timed "
+                        "so that the average is your rate. A gun can't fire more than once a frame.",
+                        cfg.hold ? 1 : 0, onHold, nullptr);
+        api->add_int(c, adv, "Even Rhythm",
+                            "With Hold the Rate on: how far the rate may move from yours so that all rounds are equally far apart. "
+                            "Higher sounds smoother at a low frame rate, 0% keeps your rate exactly but sounds uneven.",
+                            cfg.even, 0, 35, 5, "%d%%", onEven, nullptr);
         api->add_toggle(c, adv, "Log Shots", "Writes every shot and its interval to ViceHook.log.",
                         cfg.logShots ? 1 : 0, onLogShots, nullptr);
     }

@@ -8,7 +8,7 @@
 
 A ViceHook plugin with its own page in [Kerosene](https://kerosene.gg)'s menu · offline only
 
-![Version](https://img.shields.io/badge/version-0.7.1-blue)
+![Version](https://img.shields.io/badge/version-0.8.2-blue)
 ![Game](https://img.shields.io/badge/game-1.0.2.1-lightgrey)
 ![Kerosene](https://img.shields.io/badge/Kerosene-0.10.0%2B-orange)
 ![License](https://img.shields.io/badge/license-GPL--3.0-green)
@@ -46,29 +46,35 @@ game, until you move its slider.
 - **A volume slider** for the sound mod you have.
 - **Measured rate:** the menu shows the rate you set and the rate of your last burst. An on-screen box can show them too. It's off by
   default.
-- **Frame Compensation:** the game only fires on whole frames, which slows guns down. This can make up for part of it. It's at 0% by
-  default, as in the game.
+- **Closer to your rate when the frame rate drops:** the game only fires on whole frames, so guns slow down when your frame rate drops. FireRate
+  times every shot to stay near the rate you set. It works best above 20 fps, see [Good to know](#good-to-know).
 - **No hotkeys**, so it can't clash with other mods' keys.
 
 ## Requirements
 
-- GTA VI, Xbox Series build **1.0.2.1**, story mode
-- **LarpCity with ViceHook** (tested on LarpCity 1.4.0 with ViceHook 0.33.0). Other layers are untested.
-- **One gun sound mod:**
-  - **[BGS - Better Gun Sounds](https://github.com/Kepyyy/BGS-Better-Gun-Sounds) 1.1.0**, the one FireRate is tested with. FireRate
-    leaves BGS versions it doesn't recognise as they are.
-  - or **[Realistic Guns by Back2Back](https://github.com/FnafguyBE/realistic-guns-by-back2back) 11.25**, which needs
-    [VISE](https://github.com/letilav0/VISE). New in 0.7.1 and tried in one session of play so far. The fastest guns (W-10, ES18, K17
-    MCD, PD-90 and Heathen) are **not yet tested** with it.
-- **[Kerosene](https://kerosene.gg) 0.10.0 or newer** for the menu page (tested on 0.14.5 and 0.15.0). Without Kerosene FireRate
-  still works, and you set the rates in `FireRate.ini`.
+**Always needed**
+
+| | Version | Notes |
+|---|---|---|
+| GTA VI | Xbox Series build **1.0.2.1** | Story mode only |
+| LarpCity with ViceHook | tested on LarpCity 1.4.0 with ViceHook 0.33.0 | Other layers are untested |
+| [Kerosene](https://kerosene.gg) | **0.10.0** or newer, tested on 0.14.5 and 0.15.0 | For the menu page. Without it, FireRate still works and you set the rates in `FireRate.ini` |
+
+**One gun sound mod, not both**
+
+| | Version | Also needs | Tested in the game |
+|---|---|---|---|
+| [BGS - Better Gun Sounds](https://github.com/Kepyyy/BGS-Better-Gun-Sounds) | **1.1.0**. Versions FireRate doesn't recognise are left as they are | Nothing | With FireRate 0.6.2, not yet with 0.8.2 |
+| [Realistic Guns by Back2Back](https://github.com/FnafguyBE/realistic-guns-by-back2back) | **11.25** | [VISE](https://github.com/letilav0/VISE), tested on 1.1.0 | 0.8.2 with the Duke 556 and the M350. 0.7.1 with all others except the W-10, ES18, K17 MCD, PD-90 and Heathen |
 
 ## Install
 
 1. Close the game.
-2. Install BGS - Better Gun Sounds: copy what is in the `plugins` folder of its download into your `mods` folder, the one with
-   `ViceHook.dll` in it. (Or install Realistic Guns the way its own page says.)
-3. Download the latest release of FireRate and copy what is in its `mods` folder, `FireRate.asi` and `FireRate.ini`, into the same `mods`
+2. Install **one** gun sound mod:
+   - **BGS - Better Gun Sounds:** copy what is in the `plugins` folder of its download into your `mods` folder, the one with
+     `ViceHook.dll` in it.
+   - **Realistic Guns:** install VISE first, then the mod, the way their own pages say.
+3. Download the [latest release](https://github.com/kazmodding/FireRate/releases/latest) of FireRate and copy what is in its `mods` folder, `FireRate.asi` and `FireRate.ini`, into the same `mods`
    folder. Don't put them in a subfolder. You can also [build it yourself](#build-from-source).
 4. **Turn your headphones down.** The sound mod can be loud until you've set its volume.
 5. Start the game, load your save and wait about 10 seconds.
@@ -101,7 +107,7 @@ in `BGS - Better Gun Sounds.ini`. To remove BGS too, delete the items named `BGS
 | Assault Rifles, SMGs, LMGs, Automatic Pistols | A page for each group, with its own switch and a slider for each weapon |
 | Weapon, Target, Measured | The weapon in your hand, the rate you set and the rate of your last burst |
 | Status | Whether the game's fire rates were found in memory |
-| Advanced | The gun sound mod that was found, Better Gun Sounds: Every Round (with BGS), Realistic Guns: Mute the Game's Shots (with Realistic Guns), Frame Compensation, and Log Shots |
+| Advanced | The gun sound mod that was found, Better Gun Sounds: Every Round (with BGS), Realistic Guns: Mute the Game's Shots (with Realistic Guns), Hold the Rate, Even Rhythm, and Log Shots |
 
 Changes work at once and are written to `FireRate.ini` a second later. Kerosene's **Turn Everything Off** also switches FireRate off,
 for that session only.
@@ -140,23 +146,21 @@ K17 MCD stayed near 700 rpm at about 22 fps, even with its slider at 1200.
 
 ## Good to know
 
-- **Your frame rate limits the choice.** The game fires on whole frames, so the real rate is your frames per second x 60, divided by
-  a whole number. By default you get the first one at or below the rate you set, as in the game. **Frame Compensation** at 50% gets you
-  the nearest one instead, so some guns then fire faster:
-
-  | Frame rate | Rates the game can really fire at |
-  |---|---|
-  | 60 fps | 1800, 1200, 900, 720, 600, 514, 450 rpm... |
-  | 30 fps | 1800, 900, 600, 450, 360 rpm... |
-  | 20 fps | 1200, 600, 400, 300 rpm... |
-
+- **A gun can't fire more than once a frame,** so the highest rate is your frames per second x 60: 1020 rpm at 17 fps, 1800 at 30.
+- **At a low frame rate you choose between an exact rate and an even rhythm.** At 17 fps a frame takes 59 ms, and 700 rpm needs a shot
+  every 86 ms. Mixing gaps of one and two frames gives 700 on average, but the shots sound uneven and run into each other. Two frames
+  every time sounds smooth, but gives 510.
+- **Even Rhythm** says how far the rate may move for that smooth sound: 20% by default. Within that, all gaps are the same. Outside it,
+  they are mixed to hold your rate. 0% always holds your rate, 35% is always even.
+- **Below 20 fps the rate is hard to control,** and heavy fights often get there. One frame lasts so long that a gun can swing well above or
+  below its slider, from one burst to the next. Setting **Even Rhythm** to 0% or 35% makes it more predictable than a value in between.
+- **In slow motion FireRate leaves the timing to the game,** and doesn't measure.
 - **Other people are affected too.** The game keeps one rate for each class of weapon, so everyone's guns of that class fire at the
   rate you set.
 - **Only the weapons above can be changed.** Any other gun keeps the game's rate.
-- **Realistic Guns skips a round that comes less than 45 ms after the last one,** and FireRate can't change that. With **Frame
-  Compensation** at 0%, the default, no round comes that soon up to about 1300 rpm. With it at 50% and 21 to 27 fps, guns set above
-  about 825 rpm lose some of their bangs. (Worked out from both mods' rules, not yet heard in the game.) `ViceHook.log` says after each
-  burst how many rounds were that close together.
+- **Realistic Guns skips a round that comes less than 45 ms after the last one.** FireRate aims to keep rounds
+  further apart than that, but a few can still go silent: about 1 in 80 in the last test. In return, guns set to about 800 rpm or more can stay below their rate at some frame rates from 23 to 50 fps. `ViceHook.log` says after
+  each burst how many rounds were too close together.
 - **With Realistic Guns, explosions, launchers and guns on vehicles can be heard twice.** FireRate only silences gunshots. The mod brings
   silent game files for the rest, which need the Runtime VFS part of VISE.
 - **The End key** switches BGS off and on, and opens the menu of Realistic Guns.
@@ -171,7 +175,7 @@ Open `ViceHook.log` in your `mods` folder and look for the lines with `[FireRate
 | `native ... not found in this game: FireRate stops` | This game build isn't supported |
 | Status says `the game's rates were not found` | This game build may be different, or another mod changed the same data |
 | `(not in the list)` | FireRate has no rate for that weapon |
-| Measured is below Target | Usually the frame rate, see above. You can also try **Frame Compensation** at 50% |
+| Measured is below Target | Your frame rate may be too low for that rate, see above. Check that **Hold the Rate** is on, on the **Advanced** page |
 | The shots you hear don't match the shots you fire | The sound mod is missing, or the BGS version isn't known. The **Advanced** page says which |
 | Two bangs for every shot | BGS and Realistic Guns are both on: remove one of them. Or **Mute the Game's Shots** is off, see the **Advanced** page |
 | Realistic Guns can't be heard | Its volume may be low, or the game's own shots cover it: see **Realistic Guns** on the **Advanced** page |
@@ -190,6 +194,7 @@ version.
 
 - `src\FireRate.cpp`: settings, menu and overlay
 - `src\rates.inc`: finds and changes the game's time between shots
+- `src\hold.inc`: times every shot, to stay near the rate at any frame rate
 - `src\soundmod.inc`: which gun sound mod is on, and its menu rows
 - `src\bgs.inc` and `src\bgsvol.inc`: Better Gun Sounds
 - `src\rguns.inc`: Realistic Guns

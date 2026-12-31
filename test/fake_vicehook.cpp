@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 #define E extern "C" __declspec(dllexport)
+E int g_gameTime = 0;  // the game's timer (0: the real one)
 E uint32_t g_weapon = 0; E int g_playerValid = 1; E int g_shooting = 0; E int g_quiet = 0;
 struct Script { HMODULE m; void (*main)(); void* fiber; void (*unload)(); };
 static Script g_s[8]; static int g_count; static void* g_host; static uint64_t g_id, g_a[8]; alignas(16) static uint64_t g_r[4]; static int g_n;
@@ -26,7 +27,7 @@ E uint64_t* nativeCall() {
     if (g_id == 0x6471F11FF69D8A77ull) g_r[0] = g_playerValid;
     else if (g_id == 0x465FE2ABC5781BB4ull) *(uint32_t*)g_a[2] = g_weapon;
     else if (g_id == 0x32F80E5ECB9E97D7ull) g_r[0] = g_shooting;
-    else if (g_id == 0x582C0998B0981713ull) g_r[0] = GetTickCount();
+    else if (g_id == 0x582C0998B0981713ull) g_r[0] = g_gameTime ? g_gameTime : GetTickCount();
     else if (g_id == 0xAE6600DA1235EB35ull) g_r[0] = 0x39D5C192;
     return g_r;
 }

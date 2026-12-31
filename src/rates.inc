@@ -105,6 +105,7 @@ static std::vector<Found> g_found;
 static volatile LONG g_busy = 0;
 static ULONGLONG g_lastScan = 0;     // when the last search ended
 static char g_status[160] = "waiting for the world to load";
+static uintptr_t g_quick[kTableCount];  // guarded by g_lock; for putQuick; 0: not known, or more than one copy
 static float g_set[kSlotCount];      // what each slot was last set to; 0: never changed
 
 static void setStatus(const char* s) {
@@ -181,6 +182,7 @@ static DWORD WINAPI scanThread(LPVOID module) {
         setStatus(s);
         EnterCriticalSection(&g_lock);
         g_found.swap(found);
+        memset(g_quick, 0, sizeof(g_quick));
         LeaveCriticalSection(&g_lock);
         g_lastScan = GetTickCount64();
     }
@@ -204,24 +206,53 @@ static void startScan(const char* why) {
 
 enum Result { kNotFound, kSame, kWritten, kFailed };
 
+// The quick way, for every shot. Asking Windows about memory took about 15 ms a time under LarpCity, so once a table has been
+// checked and written the careful way, its copy is checked and written directly. Any surprise goes back to the careful way.
+
+static bool putQuick(uintptr_t addr, const Table& t, size_t off, float seconds, float* now) {  // no C++ objects here (SEH)
+    __try {
+        uint8_t b[kSpan];
+        memcpy(b, reinterpret_cast<const void*>(addr), spanOf(t));
+        if (!matches(t, b)) return false;
+        memcpy(now, b + off, 4);
+        if (*now != seconds) *reinterpret_cast<volatile float*>(addr + off) = seconds;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 // Sets one slot in every copy of its table. before: the value that was there.
 static Result put(int slot, float seconds, float* before) {
     const Slot& s = kSlots[slot];
     const Table& t = kTables[s.table];
     Result r = kNotFound;
+    uintptr_t quick = 0;
     EnterCriticalSection(&g_lock);
+    if (g_quick[s.table]) {
+        float now = 0.0f;
+        if (putQuick(g_quick[s.table], t, (2 + s.record) * kRec + 4, seconds, &now)) {
+            LeaveCriticalSection(&g_lock);
+            if (before) *before = now;
+            g_set[slot] = seconds;
+            return now == seconds ? kSame : kWritten;
+        }
+        g_quick[s.table] = 0;
+    }
+    int copies = 0;
     for (const Found& f : g_found) {
         if (f.table != s.table) continue;
+        ++copies;
         uint8_t b[kSpan];
         if (!readSafe(f.addr, b, spanOf(t)) || !matches(t, b)) continue;  // no longer there
         const size_t off = (2 + s.record) * kRec + 4;
         float now;
         memcpy(&now, b + off, 4);
+        const uintptr_t at = f.addr + off;
         if (now == seconds) {
             if (r == kNotFound) r = kSame;
             continue;
         }
-        const uintptr_t at = f.addr + off;
         DWORD old = 0;
         MEMORY_BASIC_INFORMATION mbi{};
         VirtualQuery(reinterpret_cast<LPCVOID>(at), &mbi, sizeof(mbi));
@@ -234,7 +265,13 @@ static Result put(int slot, float seconds, float* before) {
         if (before) *before = now;
         r = ok ? kWritten : kFailed;
         if (!ok) break;
+        const bool plain = pr == PAGE_READWRITE || pr == PAGE_WRITECOPY || pr == PAGE_EXECUTE_READWRITE;
+        quick = plain ? f.addr : 0;
+        static bool told = false;
+        if (!plain && !told) logf("rates: the data is write-protected (0x%lX), so every change takes the slow way", mbi.Protect);
+        told = told || !plain;
     }
+    if (copies == 1) g_quick[s.table] = quick;
     LeaveCriticalSection(&g_lock);
     if (r == kSame || r == kWritten) g_set[slot] = seconds;
     return r;

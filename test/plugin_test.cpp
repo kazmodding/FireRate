@@ -26,6 +26,7 @@ int wmain(int argc, wchar_t** v) {
     if (!m) return 2;
     fread(m, 1, n, f); fclose(f);
     std::vector<uint8_t> ref(m, m + n);
+    std::wstring ini = v[2]; ini.replace(ini.size() - 4, 4, L".ini"); WritePrivateProfileStringW(L"general", L"hold_rate", L"0", ini.c_str());  // held_test.cpp is about that
     HMODULE vh = LoadLibraryW(L"ViceHook.dll"), fr = LoadLibraryW(v[2]);
     if (!vh || !fr) { puts("load failed"); return 2; }
     auto tick = (void (*)())GetProcAddress(vh, "tick"); auto* weapon = (uint32_t*)GetProcAddress(vh, "g_weapon");
@@ -43,7 +44,6 @@ int wmain(int argc, wchar_t** v) {
     auto at = [&](int o) { float x; memcpy(&x, m + o + 4, 4); return x; };
     auto slide = [&](const char* l, int rpm) { for (auto& r : g_rows) if (r.label == l) { r.fn(r.user, rpm); return; } printf("BAD  no row %s\n", l); ++bad; };
     const bool defaults = argc > 3;
-    if (!defaults) slide("Frame Compensation", 0);
     struct W { uint32_t h; const char* row; int off; } ws[] = {
         {0x298D4E30, "Duke 556", 0x43118}, {0x01B42DD9, "Kozlov Hind", 0x42668}, {0x5DD5E66D, "Kozlov KZ-59", 0x42668},
         {0xD20C3144, "AdB FRA", 0x42a40}, {0x1CDD313E, "Hillinger Heathen", 0x42dd0}, {0xB371B958, "Vom Feuer VF-G1", 0x434c0},
@@ -69,7 +69,7 @@ int wmain(int argc, wchar_t** v) {
     slide("Change Fire Rates", 0); run(60); check(!memcmp(m, ref.data(), n), "switched off: data exactly as the game's", at(0x43118));
     slide("Change Fire Rates", 1); run(60); check(fabs(at(0x43118) - 60.0f / 450) < 1e-5, "switched on again", at(0x43118));
     *valid = 0; run(100); *valid = 1; memcpy(m, ref.data(), n); run(6500); check(fabs(at(0x43118) - 60.0f / 450) < 1e-5, "set again after a loading screen", at(0x43118));
-    slide("Frame Compensation", 50); run(1500); char s[128]; g_status(nullptr, s, 128); printf("status: %s; with compensation %.4f\n", s, at(0x43118));
+    char s[128]; g_status(nullptr, s, 128); printf("status: %s\n", s);
     ((void(KEROSENE_CALL*)())GetProcAddress(fr, "kerosene_addon_shutdown"))();
     FreeLibrary(fr); Sleep(200); check(!GetModuleHandleW(L"FireRate.asi"), "unloads", 0);
     check(!memcmp(m, ref.data(), n), "after unloading: data exactly as the game's", at(0x43118));
