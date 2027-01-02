@@ -57,17 +57,31 @@ game, until you move its slider.
 | | Version | Notes |
 |---|---|---|
 | GTA VI | Xbox Series build **1.0.2.1** | Story mode only |
-| LarpCity with ViceHook | tested on LarpCity 1.4.0 with ViceHook 0.33.0 | Other layers are untested |
+| LarpCity **or** CNF 2.0 | LarpCity 1.4.0, CNF 2.0 | See [On CNF 2.0](#on-cnf-20). Others are untested |
+| [ViceHook](https://github.com/0x000NULL/vicehook/releases) | LarpCity: tested on 0.33.0. CNF 2.0: **0.40.1** or newer | Older versions don't find the game on CNF 2.0 |
 | [Kerosene](https://kerosene.gg) | **0.10.0** or newer, tested on 0.14.5 and 0.15.0 | For the menu page. Without it, FireRate still works and you set the rates in `FireRate.ini` |
 
 **One gun sound mod, not both**
 
 | | Version | Also needs | Tested in the game |
 |---|---|---|---|
-| [BGS - Better Gun Sounds](https://github.com/Kepyyy/BGS-Better-Gun-Sounds) | **1.1.0**. Versions FireRate doesn't recognise are left as they are | Nothing | With FireRate 0.6.2, not yet with 0.8.2 |
-| [Realistic Guns by Back2Back](https://github.com/FnafguyBE/realistic-guns-by-back2back) | **11.25** | [VISE](https://github.com/letilav0/VISE), tested on 1.1.0 | 0.8.2 with the Duke 556 and the M350. 0.7.1 with all others except the W-10, ES18, K17 MCD, PD-90 and Heathen |
+| [BGS - Better Gun Sounds](https://github.com/Kepyyy/BGS-Better-Gun-Sounds) | **1.1.0**. Versions FireRate doesn't recognise are left as they are | Nothing | On CNF 2.0: 0.8.2 with the Duke 556 and the VF5. On LarpCity: 0.6.2, not yet 0.8.2 |
+| [Realistic Guns by Back2Back](https://github.com/FnafguyBE/realistic-guns-by-back2back) | **11.25** | [VISE](https://github.com/letilav0/VISE), tested on 1.1.0 | On LarpCity only. 0.8.2 with the Duke 556 and the M350. 0.7.1 with all others except the W-10, ES18, K17 MCD, PD-90 and Heathen |
+
+### On CNF 2.0
+
+FireRate 0.8.2 works on CNF 2.0, tested with ViceHook 0.40.1, Kerosene 0.15.0 and BGS 1.1.0. The Duke 556 and the VF5, set from 400 to 800 rpm,
+fired within 3% of their sliders at about 31 fps, with **Even Rhythm** at 0%. The other weapons haven't been tried there yet, so please
+[report](https://github.com/kazmodding/FireRate/issues) anything odd.
+
+- **CNF 2.0 has no mod loader of its own.** You need ViceHook and its separate loader download, `xinput1_4.dll`, which goes next to `cnf.exe`.
+  Follow [ViceHook's steps for CNF 2.0](https://github.com/0x000NULL/vicehook/blob/main/docs/wiki/launchers.md#cnf-20) first, and copy your saves somewhere safe:
+  ViceHook makes no copies of them on CNF.
+- **Use BGS there.** Realistic Guns needs VISE, and that pair hasn't been tried on CNF 2.0.
 
 ## Install
+
+On CNF 2.0, set up ViceHook first, see [above](#on-cnf-20). The rest is the same.
 
 1. Close the game.
 2. Install **one** gun sound mod:
@@ -171,6 +185,7 @@ Open `ViceHook.log` in your `mods` folder and look for the lines with `[FireRate
 
 | You see | What it means |
 |---|---|
+| No `ViceHook.log` on CNF 2.0 | ViceHook didn't start: check that its `xinput1_4.dll` is next to `cnf.exe` |
 | No `[FireRate]` lines | `FireRate.asi` isn't in `mods`, or it was copied while the game was running. Restart the game |
 | `native ... not found in this game: FireRate stops` | This game build isn't supported |
 | Status says `the game's rates were not found` | This game build may be different, or another mod changed the same data |
@@ -209,7 +224,7 @@ version.
 - [BGS - Better Gun Sounds](https://github.com/Kepyyy/BGS-Better-Gun-Sounds) by Kepyyy, for the sound of every shot, and for the way it tells
   the game's gunshots from other sounds, which `src\gameshots.inc` uses too.
 - [Realistic Guns by Back2Back](https://github.com/FnafguyBE/realistic-guns-by-back2back), the other sound mod it knows. Nothing of it is included or changed.
-- ViceHook and LarpCity, which FireRate runs on.
+- ViceHook, LarpCity and CNF, which FireRate runs on.
 
 ## License
 
